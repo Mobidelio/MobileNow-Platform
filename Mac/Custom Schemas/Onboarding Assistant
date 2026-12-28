@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "title": "Onboarding Assistant (com.mobidelio.onboarding-assistant)",
+  "description": "Settings for the MobileNow Onboarding Assistant",
+  "type": "object",
+  "properties": {
+    "companyName": {
+      "title": "Company Name",
+      "description": "Company name used in the app.",
+      "type": "string",
+      "default": "Mobidelio",
+      "property_order": 10
+    },
+    "logoPath": {
+      "title": "Logo Path",
+      "description": "Full path to the logo file. The file must already be on the Mac.",
+      "type": "string",
+      "default": "/Library/Application Support/MobileNow/Resources/app-logo.png",
+      "property_order": 20
+    },
+    "skipAgreement": {
+      "title": "Skip License Agreement",
+      "description": "Set to true to skip the license agreement screen.",
+      "type": "boolean",
+      "default": false,
+      "property_order": 30
+    },
+    "eulaPath": {
+      "title": "License Agreement Path",
+      "description": "Full path to the license agreement in RTF format. Ignored when Skip License Agreement is true.",
+      "type": "string",
+      "default": "/Library/Application Support/MobileNow/Resources/eula.rtf",
+      "property_order": 40
+    },
+    "enrollmentPolicies": {
+      "title": "Enrollment Policies",
+      "description": "Jamf Pro policies to run during setup, in this order.",
+      "type": "array",
+      "property_order": 50,
+      "items": {
+        "title": "Policy",
+        "type": "object",
+        "required": [
+          "label",
+          "policy"
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "description": "Policy Title shown above the progress bar..",
+            "type": "string",
+            "property_order": 10
+          },
+          "policy": {
+            "title": "Custom Trigger",
+            "description": "Must match the policy's custom trigger in Jamf Pro exactly.",
+            "type": "string",
+            "property_order": 20
+          },
+          "description": {
+            "title": "Description",
+            "description": "Optional policy description shown below the progress bar.",
+            "type": "string",
+            "property_order": 30
+          }
+        }
+      },
+      "default": [
+        {
+          "label": "Policy Tile",
+          "policy": "jamf_pro_custom_schema",
+          "description": "Description of the what the policy intentions are."
+        }
+      ]
+    }
+  }
+}
