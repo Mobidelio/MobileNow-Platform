@@ -36,19 +36,23 @@
 # Support: macOS 15.x and later
 
 # Description: Renames this Mac using a Google Sheet as the source of computer names.
-
+#
 # Jamf Pro script parameters ($1-$3 are reserved by Jamf):
 #   $4  Client ID
 #   $5  Client Secret
 #   $6  Refresh Token
 #   $7  Spreadsheet ID   (from the URL: /spreadsheets/d/<ID>/edit)
 #   $8  Sheet Name       (tab name; empty = first visible tab)
+#   $9  Serial Column    (column letter; empty = B)
+#   $10 Name Column      (column letter; empty = C)
 
 CLIENT_ID="$4"
 CLIENT_SECRET="$5"
 REFRESH_TOKEN="$6"
 SPREADSHEET_ID="$7"
 SHEET_NAME="$8"
+SERIAL_COLUMN=$(tr '[:lower:]' '[:upper:]' <<<"${9:-B}" | tr -d ' ')
+NAME_COLUMN=$(tr '[:lower:]' '[:upper:]' <<<"${10:-C}" | tr -d ' ')
 
 # ---- Helpers ----
 fail() { echo "ERROR: $*"; exit 1; }
@@ -61,6 +65,10 @@ json_get() { plutil -extract "$2" "${3:-raw}" -o - - <<<"$1" 2>/dev/null; }
 for var in CLIENT_ID CLIENT_SECRET REFRESH_TOKEN SPREADSHEET_ID; do
   [[ -n "${!var}" ]] || fail "$var is empty. Check the script parameters in the Jamf Pro policy."
 done
+for col in "$SERIAL_COLUMN" "$NAME_COLUMN"; do
+  [[ "$col" =~ ^[A-Z]{1,3}$ ]] || fail "'$col' is not a valid column letter. Check parameters 9 and 10."
+done
+[[ "$SERIAL_COLUMN" != "$NAME_COLUMN" ]] || fail "The serial and name columns must be different."
 
 # ---- 1. Serial number ----
 serial=$(ioreg -c IOPlatformExpertDevice -d 2 | awk -F'"' '/IOPlatformSerialNumber/ {print $(NF-1)}')
@@ -78,42 +86,43 @@ response=$(curl -sS --max-time 30 --retry 3 "https://oauth2.googleapis.com/token
 access_token=$(json_get "$response" access_token) \
   || fail "Google rejected the credentials: $response"
 
-# ---- 3. Look for the serial number in column B ----
-range="B:C"
+# ---- 3. Look for the serial number in the serial column ----
+prefix=""
 q="'"
-[[ -n "$SHEET_NAME" ]] && range="${q}${SHEET_NAME//$q/$q$q}${q}!B:C"
+[[ -n "$SHEET_NAME" ]] && prefix="${q}${SHEET_NAME//$q/$q$q}${q}!"
 
 sheet=$(curl -sS --max-time 30 --retry 3 -G \
   "https://sheets.googleapis.com/v4/spreadsheets/$SPREADSHEET_ID/values:batchGet" \
   -H "Authorization: Bearer $access_token" \
-  --data-urlencode "ranges=$range" \
+  --data-urlencode "ranges=${prefix}${SERIAL_COLUMN}:${SERIAL_COLUMN}" \
+  --data-urlencode "ranges=${prefix}${NAME_COLUMN}:${NAME_COLUMN}" \
   --data-urlencode "majorDimension=COLUMNS" 2>&1) \
   || fail "Could not reach the Google Sheets API: $sheet"
 
 error=$(json_get "$sheet" error.message) && fail "Google Sheets: $error"
 
-# values.0 is column B and values.1 is column C
-column_b=$(json_get "$sheet" valueRanges.0.values.0 xml1) || fail "Column B is empty."
+# valueRanges.0 is the serial column and valueRanges.1 is the name column
+serials=$(json_get "$sheet" valueRanges.0.values.0 xml1) || fail "Column $SERIAL_COLUMN is empty."
 
 rows=$(awk -v serial="$serial" '
   /<string>/ {
     gsub(/<[^>]*>|[ \t\r]/, "")
     if (toupper($0) == toupper(serial)) print row + 0
     row++
-  }' <<<"$column_b")
+  }' <<<"$serials")
 [[ -n "$rows" ]] || fail "Serial $serial was not found in the sheet."
 
-# ---- 4. Take the computer name from column C ----
+# ---- 4. Take the computer name from the name column ----
 new_name=""
 for row in $rows; do
-  name=$(json_get "$sheet" "valueRanges.0.values.1.$row") || continue
+  name=$(json_get "$sheet" "valueRanges.1.values.0.$row") || continue
   name=$(tr -s ' \t\r\n' ' ' <<<"$name" | sed 's/^ //; s/ $//')
   [[ -n "$name" ]] || continue
   [[ -z "$new_name" || "$new_name" == "$name" ]] \
     || fail "Serial $serial has several different names: '$new_name' and '$name'."
   new_name="$name"
 done
-[[ -n "$new_name" ]] || fail "Serial $serial has no computer name in column C."
+[[ -n "$new_name" ]] || fail "Serial $serial has no computer name in column $NAME_COLUMN."
 
 # ---- 5. Rename the Mac ----
 # Network names only allow letters, digits and hyphens (max 63 characters).
